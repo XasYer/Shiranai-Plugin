@@ -1,6 +1,6 @@
-import _ from 'lodash'
 import YAML from 'yaml'
 import fs from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { logger } from '#lib'
 import chokidar from 'chokidar'
 import Version from './Version.js'
@@ -134,23 +134,30 @@ class Config {
   }
 
   mergeObjectsWithPriority (objA, objB) {
-    let differences = false
-
-    function customizer (objValue, srcValue, key, object, source, stack) {
-      if (_.isArray(objValue) && _.isArray(srcValue)) {
-        return objValue
-      } else if (_.isPlainObject(objValue) && _.isPlainObject(srcValue)) {
-        if (!_.isEqual(objValue, srcValue)) {
-          return _.mergeWith({}, objValue, srcValue, customizer)
-        }
-      } else if (!_.isEqual(objValue, srcValue)) {
-        differences = true
-        return objValue !== undefined ? objValue : srcValue
-      }
-      return objValue !== undefined ? objValue : srcValue
+    const isPlainObject = value => {
+      if (value === null || typeof value !== 'object') return false
+      const prototype = Object.getPrototypeOf(value)
+      return prototype === Object.prototype || prototype === null
     }
 
-    const result = _.mergeWith({}, objA, objB, customizer)
+    const merge = (userConfig, defaultConfig) => {
+      if (!isPlainObject(userConfig) || !isPlainObject(defaultConfig)) {
+        return userConfig === undefined ? defaultConfig : userConfig
+      }
+
+      const result = { ...defaultConfig }
+      for (const key of Object.keys(userConfig)) {
+        const userValue = userConfig[key]
+        const defaultValue = defaultConfig[key]
+        result[key] = isPlainObject(userValue) && isPlainObject(defaultValue)
+          ? merge(userValue, defaultValue)
+          : userValue
+      }
+      return result
+    }
+
+    const differences = !isDeepStrictEqual(objA, objB)
+    const result = merge(objA, objB)
 
     return {
       differences,
